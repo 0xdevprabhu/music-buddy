@@ -128,7 +128,7 @@ def _call_gemini_json(contents: Any) -> Tuple[Any, int, str]:
     def _run_with_key(api_key: str) -> Tuple[Any, str]:
         client = genai.Client(
             api_key=api_key,
-            http_options=types.HttpOptions(timeout=90000),
+            http_options=types.HttpOptions(api_version="v1beta", timeout=90000),
         )
         last_model_err: Optional[Exception] = None
         for model_name in models_to_try:
@@ -139,7 +139,7 @@ def _call_gemini_json(contents: Any) -> Tuple[Any, int, str]:
                     config=types.GenerateContentConfig(
                         response_mime_type="application/json",
                         temperature=0.1,
-                        thinking_config=types.ThinkingConfig(thinking_budget=1024),
+                        thinking_config=types.ThinkingConfig(thinking_budget=256),
                     ),
                 )
                 cleaned = _clean_json_text(response.text or "")
