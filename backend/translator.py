@@ -298,14 +298,15 @@ def _fallback_direct_audio_transcription(
     dur_str = _format_seconds_mmss(duration) if duration > 0 else "unknown"
 
     prompt = f"""Listen carefully to this entire song (total duration: {dur_str}).
-Extract EVERY sung vocal line with exact start and end timestamps in "MM:SS.xx" string format.
+Extract EVERY sung vocal line with TRUE acoustic start and end timestamps in "MM:SS.xx" string format.
 {lang_instruction}
 
 CRITICAL TIMING RULES:
 1. EVERY timestamp MUST be a string in "MM:SS.xx" format (e.g. "00:12.40", "01:02.50", "02:15.80").
 2. Total duration is {dur_str} — NEVER output timestamps past {dur_str}.
-3. Keep each line short (1 sung phrase per entry, typically 2 to 5 seconds) so karaoke highlighting matches the singing beat-by-beat.
-4. Skip purely instrumental intros/interludes.
+3. NEVER invent a uniform fixed-interval grid (such as adding +3.5s or +4.0s to every line). Measure the REAL moment each sung phrase starts and ends in the audio, including pauses, fast phrases, and instrumental gaps.
+4. Keep each line short (1 sung phrase per entry, typically 2 to 5 seconds) so karaoke highlighting matches the singing beat-by-beat.
+5. Skip purely instrumental intros/interludes.
 
 Return ONLY valid JSON:
 {{

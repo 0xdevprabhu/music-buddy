@@ -148,7 +148,7 @@ def health_check():
 
 
 @app.post("/api/inspect-audio")
-async def inspect_audio(file: UploadFile = File(...)):
+def inspect_audio(file: UploadFile = File(...)):
     """
     Quickly inspect an uploaded audio file:
     1. Computes SHA-256 hash to check if the song is already processed & saved.
@@ -186,7 +186,7 @@ async def inspect_audio(file: UploadFile = File(...)):
 
 
 @app.post("/api/process-audio", response_model=SongResponse)
-async def process_audio(
+def process_audio(
     file: UploadFile = File(...),
     movie_name: str = Form(default=""),
     song_title: str = Form(default=""),
@@ -259,18 +259,46 @@ async def process_audio(
         )
 
         whisper_hint = song_language if song_language != "auto" else meta.get("language_hint")
-        transcription = transcribe_audio(str(saved_file_path), song_language=whisper_hint)
-        duration = transcription.get("duration") or meta.get("duration") or 0.0
+        transcription_mode = os.getenv("TRANSCRIPTION_MODE", "hybrid").lower().strip()
 
         # Refresh keys in case .env was updated
         key_manager.reload()
-        generated = generate_all_lyrics(
-            audio_path=str(saved_file_path),
-            whisper_lyrics=transcription.get("lyrics", []),
-            song_language=song_language,
-            detected_whisper_lang=transcription.get("detected_language"),
-            duration=duration,
-        )
+
+        if transcription_mode == "gemini" and key_manager.key_count() > 0:
+            duration = float(meta.get("duration") or 0.0)
+            logger.info(
+                f"Using fast Gemini direct-audio mode for '{resolved_title}' (duration={duration}s)"
+            )
+            transcription = {"duration": duration, "detected_language": whisper_hint, "lyrics": []}
+            generated = generate_all_lyrics(
+                audio_path=str(saved_file_path),
+                whisper_lyrics=[],
+                song_language=song_language,
+                detected_whisper_lang=whisper_hint,
+                duration=duration,
+            )
+            # Fall back to Whisper only if Gemini direct audio failed completely
+            if not generated.get("ai_enhanced"):
+                logger.warning("Gemini direct mode did not succeed; falling back to Whisper.")
+                transcription = transcribe_audio(str(saved_file_path), song_language=whisper_hint)
+                duration = transcription.get("duration") or duration
+                generated = generate_all_lyrics(
+                    audio_path=str(saved_file_path),
+                    whisper_lyrics=transcription.get("lyrics", []),
+                    song_language=song_language,
+                    detected_whisper_lang=transcription.get("detected_language"),
+                    duration=duration,
+                )
+        else:
+            transcription = transcribe_audio(str(saved_file_path), song_language=whisper_hint)
+            duration = transcription.get("duration") or meta.get("duration") or 0.0
+            generated = generate_all_lyrics(
+                audio_path=str(saved_file_path),
+                whisper_lyrics=transcription.get("lyrics", []),
+                song_language=song_language,
+                detected_whisper_lang=transcription.get("detected_language"),
+                duration=duration,
+            )
 
         song_record: Dict[str, Any] = {
             "song_id": song_id,
