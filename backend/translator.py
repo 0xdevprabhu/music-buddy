@@ -56,6 +56,24 @@ def _clean_json_text(raw: str) -> str:
     return text.strip()
 
 
+def _unwrap_gemini_payload(parsed: Any) -> Dict[str, Any]:
+    """
+    Normalize Gemini JSON output whether it returned:
+      - {"detected_language": "...", "lines": [...]}
+      - [{"detected_language": "...", "lines": [...]}]
+      - [{"start": ..., "text": ...}, ...]
+    """
+    if isinstance(parsed, dict):
+        return parsed
+    if isinstance(parsed, list) and parsed:
+        first = parsed[0]
+        if isinstance(first, dict) and "lines" in first:
+            return first
+        if isinstance(first, dict):
+            return {"lines": parsed}
+    return {}
+
+
 def _format_seconds_mmss(seconds: float) -> str:
     secs = max(0.0, float(seconds))
     mins = int(secs // 60)
@@ -329,12 +347,13 @@ Populate ONLY the script fields matching the language:
 - english -> "english"
 """
     parsed, key_slot, model_used = _call_gemini_json([audio_part, prompt])
-    if not isinstance(parsed, dict) or not parsed.get("lines"):
+    payload = _unwrap_gemini_payload(parsed)
+    if not payload.get("lines"):
         return None
 
-    resolved_lang = _normalize_song_language(parsed.get("detected_language", song_language), None)
+    resolved_lang = _normalize_song_language(payload.get("detected_language", song_language), None)
     spec = _script_spec_for_language(resolved_lang)
-    scripts_map = _normalize_ai_lines(parsed["lines"], spec["scripts"], duration)
+    scripts_map = _normalize_ai_lines(payload["lines"], spec["scripts"], duration)
 
     return {
         "song_language": resolved_lang,
@@ -477,14 +496,15 @@ Whisper Reference Anchors:
 """
         try:
             parsed, key_slot, model_used = _call_gemini_json([audio_part, prompt])
-            if isinstance(parsed, dict) and parsed.get("lines"):
+            payload = _unwrap_gemini_payload(parsed)
+            if payload.get("lines"):
                 final_lang = (
-                    _normalize_song_language(parsed.get("detected_language", resolved_lang), detected_whisper_lang)
+                    _normalize_song_language(payload.get("detected_language", resolved_lang), detected_whisper_lang)
                     if song_language.lower() == "auto"
                     else resolved_lang
                 )
                 spec = _script_spec_for_language(final_lang)
-                scripts_map = _normalize_ai_lines(parsed["lines"], spec["scripts"], duration)
+                scripts_map = _normalize_ai_lines(payload["lines"], spec["scripts"], duration)
 
                 if any(scripts_map.values()):
                     logger.info(
